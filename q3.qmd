@@ -412,11 +412,15 @@ chart_profiles(height=560)
 chart_corr(height=500)
 ```
 
-# Length
+# Song qualities {orientation="columns" scrolling="true"}
 
-## Row {height="690px"}
+## Column {.tabset}
 
-### Column {width="40%"}
+### Length
+
+#### Row {height="690px"}
+
+##### Column {width="40%"}
 
 ::: {.card title="Length: Does song length affect how big a hit is?"}
 **From these visualizations we see:**
@@ -433,14 +437,14 @@ chart_corr(height=500)
 **Limitation:** the data includes only hits, so this is a pattern, not proof.
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each length band?"
 chart_bands("dur", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -448,31 +452,31 @@ chart_artists("dur", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does length go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("dur", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("dur", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the length of hits change over the decade?"
 chart_years("dur", height=380)
 ```
 
-# Tempo
+### Tempo
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Tempo: Does tempo affect how big a hit is?"}
 **From these visualizations we see:**
@@ -489,14 +493,14 @@ chart_years("dur", height=380)
 **Limitation:** BPM can be doubled or halved by the detection algorithm, so very fast or very slow values may be mislabeled.
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each tempo band?"
 chart_bands("bpm", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -504,31 +508,31 @@ chart_artists("bpm", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does tempo go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("bpm", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("bpm", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the tempo of hits change over the decade?"
 chart_years("bpm", height=380)
 ```
 
-# Energy
+### Energy
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Energy: Does energy affect how big a hit is?"}
 **From these visualizations we see:**
@@ -546,14 +550,14 @@ chart_years("bpm", height=380)
 **Limitation:** popularity was measured when the data was collected, so recent songs have an advantage.
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each energy band?"
 chart_bands("nrgy", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -561,31 +565,31 @@ chart_artists("nrgy", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does energy go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("nrgy", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("nrgy", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the energy of hits change over the decade?"
 chart_years("nrgy", height=380)
 ```
 
-# Danceability
+### Danceability
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Danceability: Does danceability affect how big a hit is?"}
 **From these visualizations we see:**
@@ -602,14 +606,14 @@ chart_years("nrgy", height=380)
 **Limitation:** we only see songs that became hits, so we can't test songs that failed.
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each danceability band?"
 chart_bands("dnce", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -617,31 +621,31 @@ chart_artists("dnce", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does danceability go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("dnce", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("dnce", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the danceability of hits change over the decade?"
 chart_years("dnce", height=380)
 ```
 
-# Mood
+### Mood
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Mood: Does a happy or sad mood affect how big a hit is?"}
 **From these visualizations we see:**
@@ -658,14 +662,14 @@ chart_years("dnce", height=380)
 **Limitation:** valence is Spotify's estimate from the audio, not the lyrics, so a sad song with an upbeat sound scores as "happy".
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each mood band?"
 chart_bands("val", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -673,31 +677,31 @@ chart_artists("val", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does mood go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("val", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("val", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the mood of hits change over the decade?"
 chart_years("val", height=380)
 ```
 
-# Acoustic
+### Acoustic
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Acoustic: Does an acoustic vs. electronic sound affect how big a hit is?"}
 **From these visualizations we see:**
@@ -714,14 +718,14 @@ chart_years("val", height=380)
 **Limitation:** the top-5 pattern comes from about 75 songs, so individual artist numbers are based on just 14–17 songs each.
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each acousticness band?"
 chart_bands("acous", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -729,31 +733,31 @@ chart_artists("acous", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does acousticness go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("acous", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("acous", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the acousticness of hits change over the decade?"
 chart_years("acous", height=380)
 ```
 
-# Loudness
+### Loudness
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Loudness: Does loudness affect how big a hit is?"}
 **From these visualizations we see:**
@@ -770,14 +774,14 @@ chart_years("acous", height=380)
 **Limitation:** decibel values are rounded to whole numbers, which hides small differences.
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each loudness band?"
 chart_bands("dB", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -785,31 +789,31 @@ chart_artists("dB", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does loudness go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("dB", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("dB", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the loudness of hits change over the decade?"
 chart_years("dB", height=380)
 ```
 
-# Speech
+### Speech
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Speech: Do spoken words / rap affect how big a hit is?"}
 **From these visualizations we see:**
@@ -826,14 +830,14 @@ chart_years("dB", height=380)
 **Limitation:** this dataset is mostly pop, so it under-represents rap. The pattern might differ in a hip-hop chart.
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each speechiness band?"
 chart_bands("spch", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -841,31 +845,31 @@ chart_artists("spch", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does speechiness go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("spch", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("spch", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the speechiness of hits change over the decade?"
 chart_years("spch", height=380)
 ```
 
-# Liveness
+### Liveness
 
-## Row {height="690px"}
+#### Row {height="690px"}
 
-### Column {width="40%"}
+##### Column {width="40%"}
 
 ::: {.card title="Liveness: Does a live-sounding recording affect how big a hit is?"}
 **From these visualizations we see:**
@@ -882,14 +886,14 @@ chart_years("spch", height=380)
 **Limitation:** liveness is an estimate. A few studio songs with crowd effects can score as "live".
 :::
 
-### Column {width="60%"}
+##### Column {width="60%"}
 
 ```{python}
 #| title: "1 · How many hits fall in each liveness band?"
 chart_bands("live", height=620)
 ```
 
-## Row {height="520px"}
+#### Row {height="520px"}
 
 ```{python}
 #| title: "2 · How do the top artists compare with the average hit?"
@@ -897,20 +901,20 @@ chart_artists("live", height=455)
 ```
 
 ::: {.panel-tabset title="3 · Does liveness go with higher popularity?"}
-### Top artists
+###### Top artists
 
 ```{python}
 chart_pop_by_artist("live", height=410)
 ```
 
-### By release year
+###### By release year
 
 ```{python}
 chart_pop_by_year("live", height=410)
 ```
 :::
 
-## Row {height="440px"}
+#### Row {height="440px"}
 
 ```{python}
 #| title: "4 · How did the liveness of hits change over the decade?"
