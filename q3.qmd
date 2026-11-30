@@ -1,0 +1,918 @@
+---
+title: "♫ Q3 · Artists & song qualities"
+format:
+  dashboard:
+    theme: darkly
+    orientation: rows
+    scrolling: true
+jupyter: python3
+---
+
+```{python}
+#| label: q3-setup
+#| include: false
+# ---------------------------------------------------------------------------
+# Q3 SECTION (Kooper): artists' type of song, hit-making ability and popularity
+# Uses pandas + plotly.express (Labs 2, 5, 6, 9). Data: top10s.csv in the same folder.
+# Interaction = clicking legend items + tabsets (Lab 9), which work in the rendered HTML.
+# ---------------------------------------------------------------------------
+import pandas as pd
+import plotly.express as px
+
+# ---------------------------------------------------------------- load the data
+spotify = pd.read_csv("top10s.csv", encoding="latin-1")
+spotify = spotify.drop(columns=["Unnamed: 0"], errors="ignore")
+
+# 5 songs have popularity = 0. Those are missing values, not real scores,
+# so we leave them out of anything that uses popularity (they still count as hits).
+with_pop = spotify.query("pop > 0").copy()
+
+# ---------------------------------------------------------------- hit-making ability
+hit_counts = spotify["artist"].value_counts()
+top5 = hit_counts.head(5).index.tolist()                  # Katy Perry, Justin Bieber, Rihanna, Maroon 5, Lady Gaga
+top_artists = hit_counts[hit_counts >= 10].index.tolist()  # the 13 artists with 10+ hits
+
+# ---------------------------------------------------------------- the 9 song qualities
+# column: (name, axis label, band edges, band labels)
+qualities = {
+    "dur":   ("Length", "Length (seconds)",
+              [0, 180, 210, 240, 270, 300, 999], ["Under 3:00", "3:00–3:29", "3:30–3:59", "4:00–4:29", "4:30–4:59", "5:00+"]),
+    "bpm":   ("Tempo", "Tempo (BPM)",
+              [0, 90, 110, 120, 130, 150, 999], ["Under 90", "90–109", "110–119", "120–129", "130–149", "150+"]),
+    "nrgy":  ("Energy", "Energy (0–100)",
+              [0, 50, 60, 70, 80, 90, 101], ["Under 50", "50–59", "60–69", "70–79", "80–89", "90+"]),
+    "dnce":  ("Danceability", "Danceability (0–100)",
+              [0, 50, 60, 70, 80, 101], ["Under 50", "50–59", "60–69", "70–79", "80+"]),
+    "val":   ("Mood (valence)", "Mood: 0 = sad, 100 = happy",
+              [0, 20, 40, 60, 80, 101], ["0–19", "20–39", "40–59", "60–79", "80–100"]),
+    "acous": ("Acousticness", "Acousticness (0–100)",
+              [0, 5, 10, 25, 50, 101], ["0–4", "5–9", "10–24", "25–49", "50+"]),
+    "dB":    ("Loudness", "Loudness (dB, closer to 0 = louder)",
+              [-99, -8, -6, -4, -2, 1], ["Quieter than −8", "−8 to −7", "−6 to −5", "−4 to −3", "−2 (loudest)"]),
+    "spch":  ("Speechiness", "Speechiness (0–100)",
+              [0, 5, 10, 20, 101], ["3–4", "5–9", "10–19", "20+"]),
+    "live":  ("Liveness", "Liveness (0–100)",
+              [0, 10, 20, 30, 101], ["Under 10", "10–19", "20–29", "30+"]),
+}
+
+# put every song into a band for each quality (pd.cut, like Lab 2)
+for col, (name, axis, edges, labels) in qualities.items():
+    spotify[col + "_band"] = pd.cut(spotify[col], bins=edges, labels=labels, right=False)
+
+# "compared with other hits from the same year": subtract that year's average.
+# Spotify popularity favours newer songs, so this takes release year out of the comparison.
+for col in list(qualities) + ["pop"]:
+    with_pop[col + "_vs_year"] = with_pop[col] - with_pop.groupby("year")[col].transform("mean")
+
+# ---------------------------------------------------------------- colors & helpers (Spotify-style dark theme)
+BG, CARD, LINE = "#121212", "#181818", "#2a2a2a"          # page, card and grid colors
+WHITE, MUTED = "#ffffff", "#b3b3b3"                        # text colors
+GREEN, DIM_GREEN, LIGHT_GREEN = "#1db954", "#2e7d4f", "#9be3b5"
+GRAY, DARK_GRAY = "#727272", "#3e3e3e"
+BLUE = GREEN                                               # main highlight color = Spotify green
+ARTIST_COLORS = {"Katy Perry": "#1db954", "Justin Bieber": "#3d8ee8", "Rihanna": "#e2508f",
+                 "Maroon 5": "#d28e05", "Lady Gaga": "#9887ef"}
+YEAR_GREENS = ["#163d27", "#1a4d30", "#1d5e3a", "#207044", "#23824e", "#259558",
+               "#28a862", "#2dbb6c", "#4fcf85", "#7fe0a6"]   # 2010 (dim) → 2019 (bright)
+
+def nice_value(col, value):
+    """Show length as m:ss, loudness in dB, everything else as a number."""
+    if col == "dur":
+        seconds = round(value)
+        return f"{seconds // 60}:{seconds % 60:02d}"
+    if col == "dB":
+        return f"{value:.1f} dB"
+    return f"{value:.1f}" if value < 20 else f"{value:.0f}"
+
+def strength(r):
+    if abs(r) < 0.1:
+        return "no real link"
+    if abs(r) < 0.3:
+        return "a weak link"
+    return "a moderate link"
+
+def clean_layout(fig, height):
+    fig.update_layout(height=height, template="plotly_dark",
+                      paper_bgcolor=CARD, plot_bgcolor=CARD,
+                      font=dict(family="Helvetica Neue, Helvetica, Arial, sans-serif", color=MUTED, size=12),
+                      title_font_color=WHITE, legend_font_color=WHITE,
+                      legend_title_text="Click to show / hide", legend_title_font_color=MUTED,
+                      hoverlabel=dict(bgcolor="#282828", font_color=WHITE, bordercolor="#282828"),
+                      margin=dict(l=10, r=10, t=50, b=40))
+    fig.update_xaxes(gridcolor=LINE, linecolor=LINE)
+    fig.update_yaxes(gridcolor=LINE, linecolor=LINE)
+    return fig
+
+def hide_in_legend(fig, names):
+    """Start these series switched off: they stay in the legend, so a click turns them on."""
+    for trace in fig.data:
+        if trace.name in names:
+            trace.visible = "legendonly"
+    return fig
+
+
+# ================================================================ quality-page charts
+def chart_bands(col, height=440):
+    """1 · What share of songs falls in each band: all hits vs. the top 5 vs. each top artist."""
+    name, axis, edges, labels = qualities[col]
+    groups = {"All hits": spotify, "Top 5 combined": spotify[spotify["artist"].isin(top5)]}
+    for artist in top5:
+        groups[artist] = spotify[spotify["artist"] == artist]
+    rows = []
+    for group, songs in groups.items():
+        share = songs[col + "_band"].value_counts(normalize=True) * 100
+        count = songs[col + "_band"].value_counts()
+        for band in labels:
+            rows.append({"band": band, "percent": share[band], "songs": count[band], "group": group})
+    table = pd.DataFrame(rows)
+    fig = px.bar(table, x="band", y="percent", color="group", barmode="overlay",
+                 category_orders={"band": labels},
+                 color_discrete_map={"All hits": DARK_GRAY, "Top 5 combined": GREEN, **ARTIST_COLORS},
+                 hover_data={"songs": True, "percent": ":.0f"},
+                 labels={"band": name + " band", "percent": "% of songs", "group": ""})
+    # wide gray bars for all hits, narrower colored bars on top for the group you switch on
+    fig.update_traces(marker_line_width=0, width=0.4, marker_opacity=1)
+    fig.update_traces(width=0.8, selector=dict(name="All hits"))
+    fig = hide_in_legend(fig, top5)
+    return clean_layout(fig, height)
+
+
+def chart_artists(col, height=440):
+    """2 · Each top artist's average compared with the average hit."""
+    name, axis, edges, labels = qualities[col]
+    table = (spotify[spotify["artist"].isin(top_artists)]
+             .groupby("artist", as_index=False)
+             .agg(average=(col, "mean"), hits=("title", "size")))
+    table["group"] = table["artist"].apply(lambda a: "Top 5 artist" if a in top5 else "Other artist with 10+ hits")
+    overall = pd.DataFrame([{"artist": "ALL HITS (average)", "average": spotify[col].mean(),
+                             "hits": len(spotify), "group": "All hits"}])
+    table = pd.concat([table, overall]).sort_values("average")
+    table["label"] = table["average"].apply(lambda v: nice_value(col, v))
+    fig = px.bar(table, x="average", y="artist", color="group", orientation="h", text="label",
+                 color_discrete_map={"All hits": GRAY, "Top 5 artist": GREEN, "Other artist with 10+ hits": DIM_GREEN},
+                 hover_data={"hits": True, "label": False},
+                 labels={"average": "Average " + axis[0].lower() + axis[1:], "artist": "", "group": ""})
+    # labels outside the bar, except for negative values (loudness), where they go inside
+    fig.update_traces(textposition="outside" if col != "dB" else "inside", cliponaxis=False, marker_line_width=0)
+    fig.update_yaxes(categoryorder="array", categoryarray=table["artist"].tolist())
+    if col != "dB":
+        fig.update_xaxes(range=[0, table["average"].max() * 1.2])   # room for the labels
+    return clean_layout(fig, height)
+
+
+def popularity_note(col):
+    top = with_pop[with_pop["artist"].isin(top5)]
+    r_all = with_pop[col].corr(with_pop["pop"])
+    r_top = top[col].corr(top["pop"])
+    r_same_year = top[col + "_vs_year"].corr(top["pop_vs_year"])
+    return (f"All hits: r = {r_all:+.2f} ({strength(r_all)}) · Top 5: r = {r_top:+.2f} · "
+            f"Top 5 vs. same-year hits: r = {r_same_year:+.2f}")
+
+
+def chart_pop_by_artist(col, height=430):
+    """3a · Quality vs. popularity, top 5 artists highlighted (legend click filters artists)."""
+    name, axis, edges, labels = qualities[col]
+    songs = with_pop.copy()
+    songs["who"] = songs["artist"].where(songs["artist"].isin(top5), "Other artists")
+    fig = px.scatter(songs, x=col, y="pop", color="who", hover_name="title",
+                     hover_data={"artist": True, "year": True, "who": False},
+                     category_orders={"who": ["Other artists"] + top5},   # gray drawn first, top 5 on top
+                     color_discrete_map={**ARTIST_COLORS, "Other artists": DARK_GRAY},
+                     labels={col: axis, "pop": "Spotify popularity (0–100)", "who": ""},
+                     title=popularity_note(col))
+    fig.update_traces(marker=dict(size=10, line=dict(width=1, color=CARD)))
+    fig.update_traces(marker=dict(size=6, line=dict(width=0)), selector=dict(name="Other artists"))
+    fig.update_layout(title_font_size=12)
+    return clean_layout(fig, height)
+
+
+def chart_pop_by_year(col, height=430):
+    """3b · Same chart colored by release year: newer (darker) songs score higher."""
+    name, axis, edges, labels = qualities[col]
+    fig = px.scatter(with_pop, x=col, y="pop", color="year", hover_name="title",
+                     hover_data={"artist": True, "year": True},
+                     color_continuous_scale=[[0, YEAR_GREENS[0]], [1, YEAR_GREENS[-1]]], range_color=[2010, 2019],
+                     labels={col: axis, "pop": "Spotify popularity (0–100)", "year": "Year"},
+                     title="Brighter dots = newer songs. Newer hits score higher on Spotify popularity.")
+    fig.update_traces(marker=dict(size=8, line=dict(width=0.5, color=CARD)))
+    fig.update_layout(title_font_size=12)
+    return clean_layout(fig, height)
+
+
+def chart_years(col, height=380):
+    """4 · How the average hit changed over the decade, with each top-5 artist to switch on."""
+    name, axis, edges, labels = qualities[col]
+    all_hits = spotify.groupby("year", as_index=False).agg(average=(col, "mean"))
+    all_hits["who"] = "All hits"
+    artists = (spotify[spotify["artist"].isin(top5)]
+               .groupby(["artist", "year"], as_index=False).agg(average=(col, "mean"))
+               .rename(columns={"artist": "who"}))
+    table = pd.concat([all_hits, artists])
+    fig = px.line(table, x="year", y="average", color="who", markers=True,
+                  category_orders={"who": ["All hits"] + top5},
+                  color_discrete_map={"All hits": WHITE, **ARTIST_COLORS},
+                  labels={"year": "Year", "average": "Average " + axis[0].lower() + axis[1:], "who": ""})
+    fig.update_traces(line_width=2)
+    fig.update_traces(line_width=4, selector=dict(name="All hits"))
+    fig.update_xaxes(dtick=1)
+    fig = hide_in_legend(fig, top5)
+    return clean_layout(fig, height)
+
+
+# ================================================================ overview charts
+def chart_leaderboard(height=560):
+    """Hits per artist, stacked by year. Click years in the legend to filter the period."""
+    table = (spotify[spotify["artist"].isin(hit_counts.head(15).index)]
+             .groupby(["artist", "year"], as_index=False).agg(hits=("title", "size")))
+    table["year"] = table["year"].astype(str)
+    fig = px.bar(table, x="hits", y="artist", color="year", orientation="h",
+                 category_orders={"artist": hit_counts.head(15).index.tolist(),
+                                  "year": [str(y) for y in range(2010, 2020)]},
+                 color_discrete_sequence=YEAR_GREENS,
+                 labels={"hits": "Number of hit songs", "artist": "", "year": "Year"})
+    fig.update_traces(marker_line_width=1, marker_line_color=CARD)
+    return clean_layout(fig, height)
+
+
+def chart_profiles(height=560):
+    """Each top artist's sound on all 9 qualities, as a difference from the average hit."""
+    rows = []
+    for artist in top_artists:
+        songs = spotify[spotify["artist"] == artist]
+        for col, (name, axis, edges, labels) in qualities.items():
+            difference = (songs[col].mean() - spotify[col].mean()) / spotify[col].std()
+            rows.append({"artist": artist, "quality": name, "difference": difference,
+                         "artist average": nice_value(col, songs[col].mean()),
+                         "all hits": nice_value(col, spotify[col].mean())})
+    table = pd.DataFrame(rows)
+    fig = px.line(table, x="quality", y="difference", color="artist", markers=True,
+                  category_orders={"artist": top_artists},
+                  color_discrete_map=ARTIST_COLORS,
+                  hover_data={"artist average": True, "all hits": True, "difference": ":.2f"},
+                  labels={"quality": "", "difference": "← lower than the average hit  ·  higher →", "artist": ""})
+    fig.update_traces(marker_size=9)
+    fig.update_yaxes(range=[-1.2, 1.2], zeroline=True, zerolinewidth=3, zerolinecolor=GRAY)
+    fig = hide_in_legend(fig, [a for a in top_artists if a not in top5])
+    return clean_layout(fig, height)
+
+
+def chart_corr(height=520, only_two=False):
+    """Which qualities go with more popular hits? One bar per quality and group of songs."""
+    top = with_pop[with_pop["artist"].isin(top5)]
+    rows = []
+    for col, (name, axis, edges, labels) in qualities.items():
+        rows.append({"quality": name, "songs": "All hits", "r": with_pop[col].corr(with_pop["pop"])})
+        rows.append({"quality": name, "songs": "Top 5 artists", "r": top[col].corr(top["pop"])})
+        if not only_two:
+            rows.append({"quality": name, "songs": "Top 5, vs. same-year hits",
+                         "r": top[col + "_vs_year"].corr(top["pop_vs_year"])})
+    table = pd.DataFrame(rows)
+    order = table.query("songs == 'Top 5 artists'").sort_values("r")["quality"].tolist()
+    fig = px.bar(table, x="r", y="quality", color="songs", barmode="group", orientation="h",
+                 text=table["r"].apply(lambda r: f"{r:+.2f}"),
+                 category_orders={"quality": order},
+                 color_discrete_map={"All hits": GRAY, "Top 5 artists": GREEN, "Top 5, vs. same-year hits": LIGHT_GREEN},
+                 labels={"r": "← more of it, LESS popular   ·   correlation (r)   ·   more of it, MORE popular →",
+                         "quality": "", "songs": ""})
+    fig.update_traces(textposition="outside", cliponaxis=False, marker_line_width=0)
+    fig.update_xaxes(range=[-0.5, 0.5], zeroline=True, zerolinewidth=2, zerolinecolor=MUTED)
+    return clean_layout(fig, height)
+```
+
+```{=html}
+<style>
+/* ---------- Spotify-style dark theme (colors only) ---------- */
+body, .quarto-dashboard-content, .page-layout-custom { background: #121212 !important; color: #b3b3b3;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.navbar { background: #000000 !important; border-bottom: 1px solid #282828; }
+.navbar .navbar-title, .navbar-brand { color: #ffffff !important; font-weight: 800; letter-spacing: -0.02em; }
+.navbar .nav-link { color: #b3b3b3 !important; font-weight: 600; border-radius: 500px;
+  padding: 0.35rem 0.95rem !important; margin: 0 2px; transition: background .15s, color .15s; }
+.navbar .nav-link:hover { color: #ffffff !important; background: #1f1f1f; }
+.navbar .nav-link.active { background: #1db954 !important; color: #000000 !important; }
+.card { background: #181818 !important; border: 1px solid #282828 !important; border-radius: 12px !important;
+  box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.card-header { background: #181818 !important; color: #ffffff !important; font-weight: 700;
+  border-bottom: 1px solid #282828 !important; }
+.card-body { color: #b3b3b3; }
+.card-body strong, .card-body b { color: #ffffff; }
+.card-body em { color: #e6e6e6; }
+.card-body li::marker { color: #1db954; }
+.card-body a, a { color: #1ed760; }
+/* tabs inside cards (Top artists / By release year) */
+.card .nav-tabs { border-bottom: 1px solid #282828; }
+.card .nav-tabs .nav-link { color: #b3b3b3; border: none; border-bottom: 2px solid transparent; background: transparent; }
+.card .nav-tabs .nav-link.active { color: #ffffff; background: transparent; border-bottom: 2px solid #1db954; }
+.card .tab-content, .card .tab-pane { background: #181818; }
+.bslib-card .card-body > .tab-content { border: none; }
+</style>
+<script>
+// The only non-class code in this file. Quarto dashboards have a bug with Plotly: when the
+// page first loads, legend text is measured as 0 px wide, so legends get cut off. This
+// redraws each chart once it is visible so the legend (our main interaction) shows properly.
+window.addEventListener("load", function () {
+  function fixCharts() {
+    document.querySelectorAll("div.plotly-graph-div").forEach(function (chart) {
+      if (chart.dataset.fixed || chart.offsetWidth === 0) return;
+      chart.dataset.fixed = "1";
+      var font = Object.assign({}, chart.layout.font);
+      font.family = (font.family || "Arial") + ", system-ui";
+      Plotly.relayout(chart, { font: font });
+    });
+  }
+  setTimeout(fixCharts, 100);
+  document.querySelectorAll('[data-bs-toggle="tab"]').forEach(function (tab) {
+    tab.addEventListener("shown.bs.tab", function () { setTimeout(fixCharts, 100); });
+  });
+});
+</script>
+```
+
+# About
+
+## Row {height="480px"}
+
+### Column {width="55%"}
+
+::: {.card title="What this section explores"}
+**Research question 3:** *How can the artist's type of song and hit-making ability be evaluated to understand qualities of popularity?*
+
+**Dataset:** Top Spotify songs 2010–2019 by year (Kaggle, Leonardo Henrique). There are 603 songs from the yearly charts with 184 artists, each with Spotify's audio measurements:
+length, tempo, energy, danceability, mood (valence), acousticness, loudness, speechiness, liveness, plus genre, year and **popularity** (0–100).
+
+**How to use this dashboard:** **Overview** answers the question across all nine qualities. Each quality then has its own tab with the same four views:
+
+1. how hits spread across that quality,
+2. how the top artists compare with the average hit,
+3. whether it relates to popularity,
+4. how it changed over the decade.
+
+**Click legend items** on any chart to show or hide artists, years or groups of songs.
+
+**Data notes:** 5 songs have popularity = 0 (missing values) and are left out of popularity calculations. Spotify popularity is based on recent plays when the data was collected, so newer songs score higher (2019 hits average 84 vs. about 65 for 2010).
+:::
+
+### Column {width="45%"}
+
+::: {.card title="Key insights"}
+1. **Hit-making is concentrated.** Just 13 of 184 artists (7%) had 10+ hits, and together they made 27% of all hits. Katy Perry leads with 17.
+2. **Top hit-makers make the "average hit".** On all nine qualities the top 5 sit close to the average. Each still has a signature: Perry fast and electronic, Bieber slow and acoustic, Gaga long.
+3. **No single quality predicts how popular a hit is.** Across all hits, every link with popularity is weak (r between −0.11 and +0.07).
+4. **Among top artists, calmer, more acoustic and wordier songs did better.** Part of that is timing (the decade moved toward softer pop), but energy and speechiness stay the clearest links even when songs are compared with other hits from the same year.
+:::
+
+## Row {height="460px"}
+
+```{python}
+#| title: "Hit-making ability: the decade's top 10 artists (green = top 5)"
+top10 = hit_counts.head(10).reset_index()
+top10["top 5"] = top10["artist"].isin(top5).map({True: "Top 5", False: "Next 5"})
+fig = px.bar(top10, x="count", y="artist", color="top 5", orientation="h", text="count",
+             category_orders={"artist": top10["artist"].tolist()},
+             color_discrete_map={"Top 5": BLUE, "Next 5": GRAY},
+             labels={"count": "Hit songs, 2010–2019", "artist": "", "top 5": ""})
+clean_layout(fig, 400)
+```
+
+```{python}
+#| title: "Qualities of popularity: how each quality relates to popularity"
+chart_corr(height=400, only_two=True)
+```
+
+# Overview
+
+## Row {height="300px"}
+
+::: {.card title="The answer, combining all nine qualities"}
+**How can an artist's type of song and hit-making ability be evaluated to understand qualities of popularity?**
+
+- **Hit-making ability:** count hits per artist (chart 1). A few artists dominate, but the leader changes almost every year. Click years in the legend to see a single period: Justin Bieber had 9 hits in 2015 alone.
+- **Type of song:** compare each artist's average on every quality with the average hit (chart 2, where 0 = the average hit). The top hit-makers stay close to 0 on everything. Their consistency, not an extreme sound, is what they share.
+- **Qualities of popularity:** check which qualities go with higher popularity (chart 3). Across all hits, none do. Among the top 5, calmer, more acoustic and wordier songs did better. The light-green bars compare each song with other hits from the same year: the links shrink, because the decade moved toward softer pop, but energy and speechiness stay the clearest.
+
+**Bottom line:** popularity comes more from *who* the artist is and *when* the song came out than from a fixed sound formula. Click a quality tab to see each one in detail.
+:::
+
+## Row {height="620px"}
+
+```{python}
+#| title: "1 · Hit-making ability: who had the most hits? (pick a period)"
+chart_leaderboard(height=560)
+```
+
+```{python}
+#| title: "2 · Type of song: each artist's sound vs. the average hit (0 = average hit)"
+chart_profiles(height=560)
+```
+
+## Row {height="560px"}
+
+```{python}
+#| title: "3 · Qualities of popularity: which qualities go with more popular hits?"
+chart_corr(height=500)
+```
+
+# Length
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Length: Does song length affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Most hits (71%) are 3:00–3:59 long; the single biggest band is 3:30–3:59 (41%). The top 5 artists are even more concentrated there (49%).
+- The top 5 average **3:45**, the same as all hits (3:45). Katy Perry, with the most hits, is just 0.5 s from the average. Lady Gaga runs longest (4:07), Justin Bieber shortest (3:29).
+- Length barely relates to popularity (r = −0.11), and that shrinks to almost nothing when comparing songs from the same year (−0.03). Songs over 5:00 average lower popularity (61 vs. 67), but there are only 18 of them.
+- Hits got shorter: 3:51 on average in 2010, 3:21 in 2019.
+
+**Inference:** the top artists *set* the standard length rather than follow it. Their many hits pull the average toward their style, and other artists copy what works.
+
+**Answer for the question:** length describes the "type of song" a hit-maker makes, but it doesn't decide how popular a hit becomes.
+
+**Limitation:** the data includes only hits, so this is a pattern, not proof.
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each length band?"
+chart_bands("dur", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("dur", height=455)
+```
+
+::: {.panel-tabset title="3 · Does length go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("dur", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("dur", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the length of hits change over the decade?"
+chart_years("dur", height=380)
+```
+
+# Tempo
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Tempo: Does tempo affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Tempo has two peaks: mid-tempo 90–109 BPM (28%) and dance tempo 120–129 BPM (30%). The top 5 lean toward 120–129 (38% of their songs).
+- Artists differ most here: Katy Perry is the fastest (132 BPM average), Justin Bieber the slowest (112).
+- Tempo has **no** link to popularity (r = 0.00). Every tempo band averages 65–69 popularity.
+- Hits slowed down over the decade: 122 BPM in 2010, 113 in 2019.
+
+**Inference:** tempo is a signature of the artist (Perry fast, Bieber slow), not a lever for popularity. Fast and slow songs did equally well.
+
+**Answer for the question:** tempo shows the *type* of song each hit-maker makes, but it doesn't explain popularity.
+
+**Limitation:** BPM can be doubled or halved by the detection algorithm, so very fast or very slow values may be mislabeled.
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each tempo band?"
+chart_bands("bpm", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("bpm", height=455)
+```
+
+::: {.panel-tabset title="3 · Does tempo go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("bpm", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("bpm", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the tempo of hits change over the decade?"
+chart_years("bpm", height=380)
+```
+
+# Energy
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Energy: Does energy affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Hits are high-energy: 61% score 70 or more.
+- Across all hits, energy barely relates to popularity (r = −0.09).
+- **The top 5 are different:** their calmer songs were more popular (r = −0.39; Rihanna −0.65, Maroon 5 −0.69, Lady Gaga −0.49).
+- Part of that is timing. Hits got calmer every year (77 → 65), and newer songs score higher on Spotify. Comparing each top-5 song with other hits from the same year, the link weakens to −0.28 but is still one of the strongest.
+- Mid-energy songs (60–69) have the best average popularity (70); the most intense (90+) have the lowest (64).
+
+**Inference:** for the biggest artists, the calmer songs became the bigger hits, in step with the decade's move to softer pop.
+
+**Answer for the question:** energy is one of the clearest "popularity" signals among top artists, even after accounting for when a song came out.
+
+**Limitation:** popularity was measured when the data was collected, so recent songs have an advantage.
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each energy band?"
+chart_bands("nrgy", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("nrgy", height=455)
+```
+
+::: {.panel-tabset title="3 · Does energy go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("nrgy", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("nrgy", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the energy of hits change over the decade?"
+chart_years("nrgy", height=380)
+```
+
+# Danceability
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Danceability: Does danceability affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Most hits are danceable: 58% score 60–79, and only 12% fall under 50.
+- Maroon 5 is the most danceable of the top 5 (70); Rihanna the least (62).
+- There's a weak positive link (all hits r = +0.07; top 5 +0.16). The clearest pattern is at the bottom: songs under 50 average the lowest popularity (64 vs. 67–68 for the other bands).
+- Hits became *more* danceable over time: 65 in 2010, 70 in 2019, the decade's highest.
+
+**Inference:** danceability works like a minimum requirement. Being very undanceable slightly hurts, but above ~60 more danceability doesn't add much.
+
+**Answer for the question:** top hit-makers all sit in the danceable middle. Among hits, being danceable is close to universal, and more of it adds little to popularity.
+
+**Limitation:** we only see songs that became hits, so we can't test songs that failed.
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each danceability band?"
+chart_bands("dnce", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("dnce", height=455)
+```
+
+::: {.panel-tabset title="3 · Does danceability go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("dnce", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("dnce", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the danceability of hits change over the decade?"
+chart_years("dnce", height=380)
+```
+
+# Mood
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Mood: Does a happy or sad mood affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Moods are spread out across the whole scale, so both sad and happy songs become hits. The most common band is the neutral middle, 40–59 (31%).
+- The top 5 cluster in that neutral middle even more (44%). Katy Perry is the happiest (60), Lady Gaga the darkest (50).
+- Mood has **no** link to popularity (r = +0.02). Very sad (0–19) and very happy (80–100) songs average about the same popularity.
+- The decade's mood dipped: 57 in 2010, a high of 64 in 2012, a low of 46 in 2016.
+
+**Inference:** mood is a creative choice, not a popularity formula. The top artists hedge toward a middle mood that works for many listeners.
+
+**Answer for the question:** mood shows each artist's style (Perry upbeat, Gaga darker) but doesn't predict popularity.
+
+**Limitation:** valence is Spotify's estimate from the audio, not the lyrics, so a sad song with an upbeat sound scores as "happy".
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each mood band?"
+chart_bands("val", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("val", height=455)
+```
+
+::: {.panel-tabset title="3 · Does mood go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("val", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("val", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the mood of hits change over the decade?"
+chart_years("val", height=380)
+```
+
+# Acoustic
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Acoustic: Does an acoustic vs. electronic sound affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Hits are mostly electronic: 45% score 0–4 on acousticness, and the median is just 6.
+- This is the biggest split between top artists: Katy Perry is almost fully electronic (4), while Justin Bieber is the most acoustic (29).
+- Across all hits there's no link to popularity (r = +0.01). But within the top 5, their more acoustic songs were more popular (r = +0.31; Maroon 5 +0.71, Lady Gaga +0.56).
+- Part of this is timing. Hits grew more acoustic (12 in 2010, 22 in 2019), and newer songs score higher. Comparing each top-5 song with other hits from the same year, the link is +0.20.
+
+**Inference:** when the big artists stripped their sound back, those songs tended to do better. That matches the late-2010s move toward acoustic pop.
+
+**Answer for the question:** acousticness is where artists' "type of song" differs most, and it's one of the few qualities linked to popularity among top artists.
+
+**Limitation:** the top-5 pattern comes from about 75 songs, so individual artist numbers are based on just 14–17 songs each.
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each acousticness band?"
+chart_bands("acous", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("acous", height=455)
+```
+
+::: {.panel-tabset title="3 · Does acousticness go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("acous", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("acous", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the acousticness of hits change over the decade?"
+chart_years("acous", height=380)
+```
+
+# Loudness
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Loudness: Does loudness affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Loudness is almost standardized: 46% of hits sit at −6 to −5 dB (58% of top-5 songs), and almost all fall between −8 and −3.
+- The quietest songs (below −8 dB, 31 songs) have the lowest average popularity (61 vs. 67).
+- Justin Bieber's songs are the quietest of the top 5 (−6.8 dB); Rihanna's the loudest (−5.0).
+- Within the top 5, louder songs were slightly less popular (r = −0.30), but that shrinks to −0.21 when each song is compared with other hits from the same year. Hits got a little quieter over the decade (−4.9 → −5.8 dB).
+
+**Inference:** loudness is set by industry production (mastering) standards, so there's little room for an artist to stand out.
+
+**Answer for the question:** loudness doesn't separate the top hit-makers or explain popularity, apart from very quiet songs doing worse.
+
+**Limitation:** decibel values are rounded to whole numbers, which hides small differences.
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each loudness band?"
+chart_bands("dB", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("dB", height=455)
+```
+
+::: {.panel-tabset title="3 · Does loudness go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("dB", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("dB", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the loudness of hits change over the decade?"
+chart_years("dB", height=380)
+```
+
+# Speech
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Speech: Do spoken words / rap affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Hits are sung, not rapped: 75% score under 10 on speechiness (84% for the top 5).
+- Heavily spoken or rap songs (20+) have the lowest average popularity (64 vs. 67–68).
+- But within the top 5, their wordier songs were *more* popular (r = +0.22; Justin Bieber +0.58, Rihanna +0.37). This link gets even *stronger* when each song is compared with other hits from the same year (+0.28).
+- Justin Bieber's songs are the wordiest of the top 5 (12), Maroon 5's the least (5).
+
+**Inference:** for pop stars, a little rap (a featured rapper or spoken verse) seems to help, while full rap tracks did worse overall in this pop-heavy list.
+
+**Answer for the question:** along with energy, speechiness is one of the two most reliable popularity signals for top hit-makers, though both are modest.
+
+**Limitation:** this dataset is mostly pop, so it under-represents rap. The pattern might differ in a hip-hop chart.
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each speechiness band?"
+chart_bands("spch", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("spch", height=455)
+```
+
+::: {.panel-tabset title="3 · Does speechiness go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("spch", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("spch", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the speechiness of hits change over the decade?"
+chart_years("spch", height=380)
+```
+
+# Liveness
+
+## Row {height="690px"}
+
+### Column {width="40%"}
+
+::: {.card title="Liveness: Does a live-sounding recording affect how big a hit is?"}
+**From these visualizations we see:**
+
+- Hits sound like studio recordings: 69% score under 20 on liveness.
+- More "live-sounding" songs are slightly less popular: under 10 averages 68, 20+ averages about 65 (all hits r = −0.08).
+- Within the top 5 the link is stronger (r = −0.24; Rihanna −0.41) but shrinks to −0.16 when each song is compared with other hits from the same year.
+- Hits became more polished over time: liveness fell from 21 in 2010 to 15 in 2019.
+
+**Inference:** a clean studio sound is the norm. Crowd noise or a live feel doesn't help a hit.
+
+**Answer for the question:** liveness hardly separates artists (all top 5 sit at 17–21) and has at most a weak link to popularity.
+
+**Limitation:** liveness is an estimate. A few studio songs with crowd effects can score as "live".
+:::
+
+### Column {width="60%"}
+
+```{python}
+#| title: "1 · How many hits fall in each liveness band?"
+chart_bands("live", height=620)
+```
+
+## Row {height="520px"}
+
+```{python}
+#| title: "2 · How do the top artists compare with the average hit?"
+chart_artists("live", height=455)
+```
+
+::: {.panel-tabset title="3 · Does liveness go with higher popularity?"}
+### Top artists
+
+```{python}
+chart_pop_by_artist("live", height=410)
+```
+
+### By release year
+
+```{python}
+chart_pop_by_year("live", height=410)
+```
+:::
+
+## Row {height="440px"}
+
+```{python}
+#| title: "4 · How did the liveness of hits change over the decade?"
+chart_years("live", height=380)
+```
