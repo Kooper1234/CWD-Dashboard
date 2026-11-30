@@ -1,0 +1,253 @@
+---
+title: "What Do Hit Songs Have in Common?"
+format:
+  html:
+    theme: darkly
+    page-layout: full
+execute:
+  echo: false
+jupyter: python3
+---
+
+**Research question:**  What are key characteristics of top spotify songs?
+
+We look at 603 Spotify top hits (2010–2019) from `top10s.csv` (602 after removing one song with a missing BPM).
+In the genre and tempo charts, the **green bar** shows the most common value. In the audio traits chart, the **green diamonds** show the average (mean) of each trait.
+
+**Find a song:** start typing a title, pick a song from the list, and it will be marked in **pink** on every chart.
+
+```{=html}
+<div style="display: flex; gap: 8px; max-width: 600px;">
+  <input id="song-search" class="form-control" list="song-list"
+         placeholder="Search for a song or artist...">
+  <button id="clear-search" class="btn btn-secondary">Clear</button>
+</div>
+<datalist id="song-list"></datalist>
+<p id="search-status" style="margin-top: 8px;"></p>
+```
+
+```{python}
+#| label: setup
+#| include: false
+import pandas as pd
+import plotly.express as px
+
+# Load the data (latin-1 handles special characters in song titles)
+songs = pd.read_csv("top10s.csv", encoding="latin-1")
+
+# One song has a BPM of 0, which is a missing value, so we remove it
+songs = songs[songs["bpm"] > 0]
+
+# Colors: green for the highlight, gray for everything else
+colors = {"Highest": "limegreen", "Other": "gray"}
+```
+
+<!-- Genre chart on top (full width), two charts side by side below; they stack on small screens -->
+:::: {.grid}
+
+::: {#genre-box .g-col-12}
+### Genre
+
+```{python}
+#| label: genre-chart
+# Count the songs in each genre and keep the top 10
+genres = songs["top genre"].value_counts().head(10).reset_index()
+genres.columns = ["genre", "songs"]
+
+# Mark the genre with the most songs
+genres["highlight"] = "Other"
+genres.loc[genres["songs"] == genres["songs"].max(), "highlight"] = "Highest"
+
+fig = px.bar(genres, x="genre", y="songs", color="highlight",
+             color_discrete_map=colors, template="plotly_dark",
+             title="Top 10 genres of hit songs",
+             labels={"genre": "Genre", "songs": "Number of songs"})
+fig.update_layout(showlegend=False)
+fig.show()
+```
+
+**Dance pop** is by far the most common genre: **327 of 602 hits (54%)**, almost double the next nine genres combined (175 songs). Plain pop is a distant second with 60 songs (10%), and canadian pop is third with 34 (6%). Overall, 485 hits (81%) belong to a genre with "pop" in its name, even though the dataset has 50 different genres.
+:::
+
+::: {#tempo-box .g-col-12 .g-col-lg-6}
+### Tempo (BPM)
+
+```{python}
+#| label: bpm-chart
+# Put each song into a 10-BPM group (e.g. 120 means 120–129 BPM)
+songs["bpm_group"] = (songs["bpm"] // 10) * 10
+
+# Find the group with the most songs
+busiest = songs["bpm_group"].value_counts().idxmax()
+
+# Mark the songs in the busiest group
+songs["highlight"] = "Other"
+songs.loc[songs["bpm_group"] == busiest, "highlight"] = "Highest"
+
+fig = px.histogram(songs, x="bpm", color="highlight",
+                   color_discrete_map=colors, template="plotly_dark",
+                   title="Tempo of hit songs",
+                   labels={"bpm": "Beats per minute (BPM)"})
+fig.update_traces(xbins=dict(start=0, end=210, size=10))
+fig.update_layout(showlegend=False, bargap=0.05, yaxis_title="Number of songs")
+fig.show()
+
+print(f"Most common tempo: {busiest}-{busiest + 9} BPM")
+```
+
+The **120–129 BPM** range is the most common, with **178 songs (30%)**, almost twice as many as the next busiest range (100–109 BPM, 93 songs). The average tempo is **119 BPM** and the median is 120, and the middle half of all hits falls between 100 and 129 BPM. Only 21% of hits are slower than 100 BPM and 10% are 150 BPM or faster.
+:::
+
+::: {#traits-box .g-col-12 .g-col-lg-6}
+### Other Audio Traits
+
+```{python}
+#| label: traits-chart
+# These traits are all scored from 0 to 100, so we can compare them
+traits = {
+    "nrgy": "Energy",
+    "dnce": "Danceability",
+    "val": "Positivity (valence)",
+    "live": "Liveness",
+    "acous": "Acousticness",
+    "spch": "Speechiness",
+}
+
+# Reshape the data to "long" form: one row per song per trait
+long = songs.melt(value_vars=list(traits), var_name="trait", value_name="score")
+long["trait"] = long["trait"].map(traits)
+
+# Average score for each trait (kept in the same order as the boxes)
+means = long.groupby("trait", sort=False)["score"].mean().round(1).reset_index()
+top_trait = means.loc[means["score"].idxmax(), "trait"]
+
+# One gray box per trait
+fig = px.box(long, x="trait", y="score", template="plotly_dark",
+             color_discrete_sequence=["gray"],
+             title="Audio traits of hit songs (0-100)",
+             labels={"trait": "Audio trait", "score": "Score"})
+
+# Add a green diamond at the mean of each box, with the value written next to it
+fig.add_scatter(x=means["trait"], y=means["score"], mode="markers+text",
+                text=means["score"], textposition="middle right",
+                marker=dict(color="limegreen", size=12, symbol="diamond"),
+                textfont=dict(color="limegreen"), name="Mean")
+fig.update_layout(showlegend=False)
+fig.show()
+
+print(f"Trait with the highest average: {top_trait}")
+```
+
+**Energy** has the highest average (**70.6**), and 78% of hits score 60 or more. **Danceability** is next (**64.5**), with 69% scoring 60 or more. More than half of all hits (56%) score 60+ on both. Positivity is right in the middle (52.3) with the widest spread, so hits can be happy or sad. Liveness (17.8), acousticness (14.4) and speechiness (8.4) are low: 92% of hits score under 20 for speechiness and 77% for acousticness.
+:::
+
+::::
+
+## Answer
+
+Hit songs tend to be **pop** tracks, especially **dance pop** (54% of hits), with a **tempo of about 120 BPM** (30% fall between 120 and 129 BPM).
+They are **energetic** (average 70.6) and **danceable** (average 64.5), studio-recorded rather than live, electronic rather than acoustic, and sung rather than spoken.
+Mood is the one trait they don't share: positivity varies widely from song to song.
+
+```{python}
+#| label: search-data
+#| output: asis
+# Send the song data to the web page so the search box can use it.
+# The trait columns are renamed to match the labels in the box plot.
+search_cols = ["title", "artist", "year", "top genre", "bpm"] + list(traits)
+song_data = songs[search_cols].rename(columns=traits).to_json(orient="records")
+
+top_genres = genres["genre"].to_json(orient="values")
+
+print(f"<script>const SONGS = {song_data}; const TOP_GENRES = {top_genres};</script>")
+```
+
+```{=html}
+<script>
+// Wait until the whole page (including the charts) has loaded
+window.addEventListener("load", function () {
+  const PINK = "hotpink";
+
+  // Find the three charts on the page using the ids of their grid boxes
+  const genrePlot  = document.querySelector("#genre-box .js-plotly-plot");
+  const tempoPlot  = document.querySelector("#tempo-box .js-plotly-plot");
+  const traitsPlot = document.querySelector("#traits-box .js-plotly-plot");
+
+  const input  = document.getElementById("song-search");
+  const status = document.getElementById("search-status");
+  const traitNames = ["Energy", "Danceability", "Positivity (valence)",
+                      "Liveness", "Acousticness", "Speechiness"];
+
+  // Fill the dropdown list with "Title - Artist (Year)" for every song
+  const labels = SONGS.map(s => `${s.title} - ${s.artist} (${s.year})`);
+  document.getElementById("song-list").innerHTML =
+    labels.map(label => `<option value="${label.replace(/"/g, "&quot;")}">`).join("");
+
+  let markerAdded = false;   // is there a pink marker on the box plot?
+
+  // Remove any pink marks from all three charts
+  function clearCharts() {
+    Plotly.relayout(genrePlot, { annotations: [] });
+    Plotly.relayout(tempoPlot, { shapes: [], annotations: [] });
+    if (markerAdded) {
+      Plotly.deleteTraces(traitsPlot, -1);   // -1 = the last trace we added
+      markerAdded = false;
+    }
+  }
+
+  // Mark one song on all three charts
+  function showSong(song) {
+    clearCharts();
+    const genre = song["top genre"];
+    let message = `<b>${song.title}</b> by ${song.artist} (${song.year}): ` +
+                  `${genre}, ${song.bpm} BPM.`;
+
+    // 1. Genre chart: an arrow pointing at the song's genre bar
+    if (TOP_GENRES.includes(genre)) {
+      const count = SONGS.filter(s => s["top genre"] === genre).length;
+      Plotly.relayout(genrePlot, { annotations: [{
+        x: genre, y: count, text: song.title, showarrow: true,
+        arrowcolor: PINK, font: { color: PINK, size: 14 }
+      }]});
+    } else {
+      message += ` Its genre isn't in the top 10, so it isn't on the genre chart.`;
+    }
+
+    // 2. Tempo chart: a vertical line at the song's BPM
+    Plotly.relayout(tempoPlot, {
+      shapes: [{ type: "line", x0: song.bpm, x1: song.bpm, y0: 0, y1: 1,
+                 yref: "paper", line: { color: PINK, width: 3 } }],
+      annotations: [{ x: song.bpm, y: 0.95, yref: "paper", text: ` ${song.bpm} BPM`,
+                      showarrow: false, xanchor: "left", font: { color: PINK } }]
+    });
+
+    // 3. Box plot: a pink star at the song's score for each trait
+    Plotly.addTraces(traitsPlot, {
+      type: "scatter", mode: "markers", name: song.title,
+      x: traitNames, y: traitNames.map(t => song[t]),
+      marker: { color: PINK, size: 14, symbol: "star" }
+    });
+    markerAdded = true;
+
+    status.innerHTML = message;
+  }
+
+  // When the user picks a song from the list, show it
+  input.addEventListener("change", function () {
+    const index = labels.indexOf(input.value);
+    if (index >= 0) {
+      showSong(SONGS[index]);
+    } else {
+      status.textContent = "No exact match - please pick a song from the list.";
+    }
+  });
+
+  // The Clear button removes the marks and empties the search box
+  document.getElementById("clear-search").addEventListener("click", function () {
+    clearCharts();
+    input.value = "";
+    status.textContent = "";
+  });
+});
+</script>
+```
