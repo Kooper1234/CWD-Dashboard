@@ -1,0 +1,481 @@
+---
+title: "♫ Q4 · The sound of the decade"
+format:
+  dashboard:
+    theme: darkly
+    orientation: rows
+    scrolling: true
+jupyter: python3
+---
+
+```{python}
+#| label: q4-setup
+#| include: false
+# ---------------------------------------------------------------------------
+# Q4 SECTION: how is the sound of hits shifting over the decade?
+# Uses pandas + plotly (same style as Q3). Data: top10s.csv in the same folder.
+# Interaction = popularity slider, genre dropdown, Change/Average tabs, legend clicks,
+# and clicking a genre band in the area chart filters the heatmap (see script below).
+# ---------------------------------------------------------------------------
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+
+# ---------------------------------------------------------------- load the data
+spotify = pd.read_csv("top10s.csv", encoding="latin-1")
+spotify = spotify.drop(columns=["Unnamed: 0"], errors="ignore")
+
+# two-year periods
+PERIODS = ["2010-11", "2012-13", "2014-15", "2016-17", "2018-19"]
+spotify["period"] = pd.cut(spotify["year"], bins=[2009, 2011, 2013, 2015, 2017, 2019], labels=PERIODS)
+
+# ---------------------------------------------------------------- genre families
+# 50 genre labels are too many to see in a 100% chart, so they are grouped into 5 families.
+# Order matters: EDM is checked before hip hop, so "electropop" / "electronic trap" count as EDM.
+def genre_family(genre):
+    if genre == "dance pop":
+        return "Dance pop"
+    if genre == "pop":
+        return "Pop"
+    if any(word in genre for word in ["edm", "big room", "house", "electro", "brostep", "complextro"]) \
+            or genre in ["australian dance", "downtempo"]:
+        return "EDM / Electronic"
+    if any(word in genre for word in ["hip hop", "rap", "r&b", "soul"]) or genre == "hip pop":
+        return "Hip hop / R&B / Soul"
+    return "Other pop & misc"
+
+spotify["family"] = spotify["top genre"].apply(genre_family)
+FAMILIES = ["Dance pop", "Pop", "EDM / Electronic", "Hip hop / R&B / Soul", "Other pop & misc"]  # bottom → top
+
+# ---------------------------------------------------------------- audio features
+FEATURES = {"nrgy": "Energy", "dnce": "Danceability", "acous": "Acousticness", "val": "Mood (valence)"}
+
+# popularity thresholds for the slider. 5 songs have popularity = 0 (missing values);
+# any threshold above 0 leaves them out.
+POP_STEPS = [0, 50, 60, 70, 80]
+
+# ---------------------------------------------------------------- colors & helpers (Spotify-style dark theme)
+BG, CARD, LINE = "#121212", "#181818", "#2a2a2a"
+WHITE, MUTED = "#ffffff", "#b3b3b3"
+GREEN, PINK, GRAY, DARK_GRAY = "#1db954", "#e8115b", "#727272", "#3e3e3e"
+FAMILY_COLORS = {"Dance pop": "#1db954", "Pop": "#509bf5", "EDM / Electronic": "#f59b23",
+                 "Hip hop / R&B / Soul": "#af2896", "Other pop & misc": "#535353"}
+
+
+def clean_layout(fig, height, legend_title="Click to show / hide"):
+    fig.update_layout(height=height, template="plotly_dark",
+                      paper_bgcolor=CARD, plot_bgcolor=CARD,
+                      font=dict(family="Helvetica Neue, Helvetica, Arial, sans-serif", color=MUTED, size=12),
+                      title_font_color=WHITE, legend_font_color=WHITE,
+                      legend_title_text=legend_title, legend_title_font_color=MUTED,
+                      hoverlabel=dict(bgcolor="#282828", font_color=WHITE, bordercolor="#282828"),
+                      margin=dict(l=10, r=10, t=50, b=40))
+    fig.update_xaxes(gridcolor=LINE, linecolor=LINE)
+    fig.update_yaxes(gridcolor=LINE, linecolor=LINE)
+    return fig
+
+
+def share_table(songs):
+    """% of hits in each genre family per period, plus the song counts behind it."""
+    counts = pd.crosstab(songs["period"], songs["family"]).reindex(index=PERIODS, columns=FAMILIES, fill_value=0)
+    shares = counts.div(counts.sum(axis=1).replace(0, 1), axis=0) * 100
+    return shares, counts
+
+
+def feature_table(songs):
+    """Average of each feature per period (rows = features, columns = periods) + song counts."""
+    averages = (songs.groupby("period", observed=False)[list(FEATURES)].mean()
+                .reindex(PERIODS).T.rename(index=FEATURES))
+    counts = songs.groupby("period", observed=False).size().reindex(PERIODS, fill_value=0)
+    return averages, counts
+
+
+# ================================================================ chart 1 · genre share
+def chart_genre_share(height=480, slider=True):
+    """100% stacked area of genre families. Slider = minimum popularity. Click a band → heatmap filters."""
+    fig = go.Figure()
+    shares, counts = share_table(spotify)
+    for family in FAMILIES:
+        fig.add_trace(go.Scatter(
+            x=PERIODS, y=shares[family], name=family, stackgroup="genres", mode="lines+markers",
+            line=dict(width=0.5, color=FAMILY_COLORS[family]), marker=dict(size=9, opacity=0),
+            fillcolor=FAMILY_COLORS[family], customdata=counts[family], hoveron="points",
+            hovertemplate="<b>%{fullData.name}</b><br>%{x}: %{y:.0f}% of hits (%{customdata} songs)"
+                          "<extra>click to filter the heatmap</extra>"))
+
+    if slider:
+        steps = []
+        for threshold in POP_STEPS:
+            songs = spotify if threshold == 0 else spotify[spotify["pop"] >= threshold]
+            shares, counts = share_table(songs)
+            label = "All hits" if threshold == 0 else f"{threshold}+"
+            steps.append(dict(
+                method="update", label=label,
+                # x and the axis type are re-sent so Plotly keeps the periods as categories
+                args=[{"x": [PERIODS] * len(FAMILIES),
+                       "y": [shares[f].tolist() for f in FAMILIES],
+                       "customdata": [counts[f].tolist() for f in FAMILIES]},
+                      {"title.text": f"Genre share · {label} popularity · {len(songs)} songs",
+                       "xaxis.type": "category"}]))
+        fig.update_layout(sliders=[dict(
+            active=0, steps=steps, y=-0.12, len=0.9, x=0.05, pad=dict(t=30),
+            currentvalue=dict(prefix="Minimum Spotify popularity: ", font=dict(color=WHITE)),
+            bgcolor=DARK_GRAY, activebgcolor=GREEN, bordercolor=LINE, tickcolor=MUTED,
+            font=dict(color=MUTED))])
+        height += 70
+
+    fig.update_layout(title=f"Genre share · All hits popularity · {len(spotify)} songs", title_font_size=13,
+                      hovermode="closest", meta="q4-area",
+                      legend=dict(traceorder="reversed"))
+    fig.update_yaxes(title="% of hits", range=[0, 100], ticksuffix="%")
+    fig.update_xaxes(title="", type="category")
+    return clean_layout(fig, height)
+
+
+# ================================================================ chart 2 · audio-feature heatmap
+def chart_heatmap(view="change", height=440):
+    """Features × periods. view = 'change' (vs. 2010-11, diverging) or 'average' (0–100, sequential).
+    Dropdown = genre family. Also filtered by clicking a band in the genre-share chart."""
+    fig = go.Figure()
+    groups = {"All hits": spotify, **{f: spotify[spotify["family"] == f] for f in FAMILIES}}
+    for i, (name, songs) in enumerate(groups.items()):
+        averages, counts = feature_table(songs)
+        n = [[int(c) for c in counts]] * len(FEATURES)
+        small = ["*" if c < 5 else "" for c in counts]           # flag cells based on < 5 songs
+        if view == "change":
+            z = averages.sub(averages.iloc[:, 0], axis=0)        # difference from 2010-11
+            text = [[("" if pd.isna(v) else f"{v:+.1f}") + s for v, s in zip(row, small)] for row in z.values]
+            scale = dict(colorscale=[[0, PINK], [0.5, "#282828"], [1, GREEN]], zmid=0, zmin=-15, zmax=15,
+                         colorbar=dict(title="Change<br>vs 2010-11", ticksuffix=""))
+            hover = "<b>%{y}</b> · %{x}<br>Change since 2010-11: %{z:+.1f}<br>Based on %{customdata} songs<extra></extra>"
+        else:
+            z = averages
+            text = [[("" if pd.isna(v) else f"{v:.0f}") + s for v, s in zip(row, small)] for row in z.values]
+            scale = dict(colorscale=[[0, "#333333"], [1, GREEN]], zmin=0, zmax=100,
+                         colorbar=dict(title="Average<br>(0–100)"))
+            hover = "<b>%{y}</b> · %{x}<br>Average: %{z:.1f}<br>Based on %{customdata} songs<extra></extra>"
+        fig.add_trace(go.Heatmap(
+            x=PERIODS, y=list(FEATURES.values()), z=z.values, text=text, texttemplate="%{text}",
+            textfont=dict(color=WHITE, size=13), customdata=n, hovertemplate=hover,
+            xgap=3, ygap=3, name=name, visible=(i == 0), **scale))
+
+    names = list(groups)
+    title = {"change": "How much each feature moved since 2010-11", "average": "Average score of each feature"}[view]
+    buttons = [dict(label=name, method="update",
+                    args=[{"visible": [n == name for n in names]}, {"title.text": f"{title} · {name}"}])
+               for name in names]
+    fig.update_layout(
+        title=f"{title} · All hits", title_font_size=13, meta="q4-heat",
+        updatemenus=[dict(buttons=buttons, active=0, x=1, xanchor="right", y=1.18, yanchor="top",
+                          bgcolor="#282828", bordercolor=LINE, font=dict(color=WHITE),
+                          showactive=True)])
+    fig.update_yaxes(autorange="reversed", showgrid=False)
+    fig.update_xaxes(showgrid=False, side="bottom", type="category")
+    fig = clean_layout(fig, height)
+    fig.update_layout(margin=dict(t=80))
+    return fig
+
+
+# ================================================================ chart 3 · share dumbbell
+def chart_share_dumbbell(height=380):
+    """Each family's share at the start vs. end of the decade (legend click hides a period)."""
+    shares, counts = share_table(spotify)
+    first, last = shares.loc["2010-11"], shares.loc["2018-19"]
+    order = (last - first).sort_values().index.tolist()
+    fig = go.Figure()
+    for family in order:   # connecting lines, colored by direction
+        fig.add_trace(go.Scatter(x=[first[family], last[family]], y=[family, family], mode="lines",
+                                 line=dict(color=GREEN if last[family] > first[family] else PINK, width=4),
+                                 showlegend=False, hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=first[order], y=order, mode="markers+text", name="2010-11",
+                             marker=dict(size=14, color=DARK_GRAY, line=dict(width=2, color=MUTED)),
+                             text=[f"{v:.0f}%" for v in first[order]], textposition="middle left",
+                             hovertemplate="%{y}<br>2010-11: %{x:.1f}%<extra></extra>"))
+    fig.add_trace(go.Scatter(x=last[order], y=order, mode="markers+text", name="2018-19",
+                             marker=dict(size=14, color=WHITE),
+                             text=[f"{v:.0f}%" for v in last[order]], textposition="middle right",
+                             hovertemplate="%{y}<br>2018-19: %{x:.1f}%<extra></extra>"))
+    fig.update_traces(textfont=dict(color=WHITE), cliponaxis=False, selector=dict(mode="markers+text"))
+    fig.update_xaxes(title="% of hits", range=[-5, 75], ticksuffix="%")
+    fig.update_yaxes(title="", categoryorder="array", categoryarray=order)
+    return clean_layout(fig, height)
+
+
+# ================================================================ chart 4 · songs vs. mix
+def mix_split():
+    """Split each feature's overall change (2010-11 → 2018-19) into two parts:
+    songs changed  = families kept their 2010-11 share, but their songs' average changed
+    mix changed    = the share of each family changed (using the 2018-19 averages)."""
+    shares, counts = share_table(spotify)
+    w0, w1 = shares.loc["2010-11"] / 100, shares.loc["2018-19"] / 100
+    rows = []
+    for col, name in FEATURES.items():
+        means = spotify.groupby(["period", "family"], observed=False)[col].mean().unstack().reindex(columns=FAMILIES)
+        m0, m1 = means.loc["2010-11"].fillna(means.loc["2018-19"]), means.loc["2018-19"]
+        total = spotify.loc[spotify["period"] == "2018-19", col].mean() - spotify.loc[spotify["period"] == "2010-11", col].mean()
+        within = (w0 * (m1 - m0)).sum()
+        rows.append({"feature": name, "Songs themselves changed": within,
+                     "Genre mix changed": total - within, "total": total})
+    return pd.DataFrame(rows)
+
+
+def chart_mix_split(height=400):
+    table = mix_split()
+    order = table.sort_values("total")["feature"].tolist()
+    fig = go.Figure()
+    for part, color in [("Songs themselves changed", GREEN), ("Genre mix changed", "#509bf5")]:
+        fig.add_trace(go.Bar(x=table[part], y=table["feature"], orientation="h", name=part,
+                             marker_color=color, marker_line_width=0,
+                             text=table[part].apply(lambda v: f"{v:+.1f}"), textposition="outside",
+                             hovertemplate="%{y}<br>" + part + ": %{x:+.1f} points<extra></extra>"))
+    fig.add_trace(go.Scatter(x=table["total"], y=table["feature"], mode="markers", name="Total change",
+                             marker=dict(symbol="diamond", size=14, color=WHITE, line=dict(width=1, color=CARD)),
+                             hovertemplate="%{y}<br>Total change: %{x:+.1f} points<extra></extra>"))
+    fig.update_layout(barmode="group", bargap=0.35)
+    fig.update_xaxes(title="← fell   ·   change in points, 2010-11 → 2018-19   ·   rose →",
+                     zeroline=True, zerolinewidth=2, zerolinecolor=MUTED, range=[-14, 7])
+    fig.update_yaxes(title="", categoryorder="array", categoryarray=order)
+    fig.update_traces(cliponaxis=False, selector=dict(type="bar"))
+    return clean_layout(fig, height)
+```
+
+```{=html}
+<style>
+/* ---------- Spotify-style dark theme (same as Q3) ---------- */
+body, .quarto-dashboard-content, .page-layout-custom { background: #121212 !important; color: #b3b3b3;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.navbar { background: #000000 !important; border-bottom: 1px solid #282828; }
+.navbar .navbar-title, .navbar-brand { color: #ffffff !important; font-weight: 800; letter-spacing: -0.02em; }
+.navbar .nav-link { color: #b3b3b3 !important; font-weight: 600; border-radius: 500px;
+  padding: 0.35rem 0.95rem !important; margin: 0 2px; transition: background .15s, color .15s; }
+.navbar .nav-link:hover { color: #ffffff !important; background: #1f1f1f; }
+.navbar .nav-link.active { background: #1db954 !important; color: #000000 !important; }
+.card { background: #181818 !important; border: 1px solid #282828 !important; border-radius: 12px !important;
+  box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.card-header { background: #181818 !important; color: #ffffff !important; font-weight: 700;
+  border-bottom: 1px solid #282828 !important; }
+.card-body { color: #b3b3b3; }
+.card-body strong, .card-body b { color: #ffffff; }
+.card-body em { color: #e6e6e6; }
+.card-body li::marker { color: #1db954; }
+.card-body a, a { color: #1ed760; }
+.card .nav-tabs { border-bottom: 1px solid #282828; }
+.card .nav-tabs .nav-link { color: #b3b3b3; border: none; border-bottom: 2px solid transparent; background: transparent; }
+.card .nav-tabs .nav-link.active { color: #ffffff; background: transparent; border-bottom: 2px solid #1db954; }
+.card .tab-content, .card .tab-pane { background: #181818; }
+.bslib-card .card-body > .tab-content { border: none; }
+/* plotly dropdown menus on the dark theme */
+.updatemenu-item-text { fill: #ffffff !important; }
+</style>
+<script>
+window.addEventListener("load", function () {
+  // 1) Same fix as Q3: redraw charts once visible so Plotly legends are not cut off.
+  function fixCharts() {
+    document.querySelectorAll("div.plotly-graph-div").forEach(function (chart) {
+      if (chart.dataset.fixed || chart.offsetWidth === 0) return;
+      chart.dataset.fixed = "1";
+      var font = Object.assign({}, chart.layout.font);
+      font.family = (font.family || "Arial") + ", system-ui";
+      Plotly.relayout(chart, { font: font });
+    });
+  }
+  setTimeout(fixCharts, 100);
+  document.querySelectorAll('[data-bs-toggle="tab"]').forEach(function (tab) {
+    tab.addEventListener("shown.bs.tab", function () { setTimeout(fixCharts, 100); });
+  });
+
+  // 2) Linked charts: clicking a genre band in the genre-share chart filters every heatmap
+  //    to that genre family. Clicking it again resets.
+  var charts = Array.from(document.querySelectorAll("div.plotly-graph-div"));
+  var heatmaps = charts.filter(function (c) { return c.layout && c.layout.meta === "q4-heat"; });
+  var current = "All hits";
+  function filterHeatmaps(name) {
+    current = (name === current) ? "All hits" : name;
+    heatmaps.forEach(function (chart) {
+      var buttons = chart.layout.updatemenus[0].buttons;
+      var index = buttons.findIndex(function (b) { return b.label === current; });
+      if (index < 0) return;
+      var layoutUpdate = Object.assign({}, buttons[index].args[1], { "updatemenus[0].active": index });
+      Plotly.update(chart, buttons[index].args[0], layoutUpdate);
+    });
+  }
+  charts.filter(function (c) { return c.layout && c.layout.meta === "q4-area"; }).forEach(function (chart) {
+    chart.on("plotly_click", function (event) {
+      if (!event.points.length) return;
+      filterHeatmaps(chart.data[event.points[0].curveNumber].name);
+    });
+  });
+});
+</script>
+```
+
+# About
+
+## Row {height="600px"}
+
+### Column {width="55%"}
+
+::: {.card title="What this section explores"}
+**Research question 4:** *How is the sound of hits shifting over the decade?*
+
+**Dataset:** Top Spotify songs 2010–2019 by year (Kaggle, Leonardo Henrique). There are 603 hits, grouped here into five two-year periods. The 50 genre labels are grouped into **5 genre families** (dance pop, pop, EDM / electronic, hip hop / R&B / soul, other pop & misc), so every genre is big enough to see.
+
+**How to use this dashboard:** **Overview** answers the question with two linked charts. **Genre mix** and **Sound** look at each half in detail.
+
+- **Click a genre band** in the genre-share chart to filter the heatmap to that genre. Click it again to reset.
+- **Drag the popularity slider** to keep only the most popular hits.
+- **Use the dropdown** on the heatmap to pick a genre, and the **Change / Average tabs** to switch between how much a feature moved and its actual level.
+- **Click legend items** to show or hide series.
+
+**Data notes:** 5 songs have popularity = 0 (missing values). They are dropped when the popularity slider is above 0. Cells marked * are based on fewer than 5 songs (for example, only 1 EDM hit in 2010-11).
+:::
+
+### Column {width="45%"}
+
+::: {.card title="Key insights"}
+1. **Dance pop's grip loosened.** It fell from 66% of hits in 2010-11 to 47% in 2018-19.
+2. **EDM and pop took its place.** EDM / electronic grew from 1% to 16% (2016-17) and plain pop jumped to 19% by 2018-19.
+3. **Hits got calmer and sadder, but more danceable.** Energy fell 11 points (76 → 65) and mood fell 6, while danceability rose 4 (64 → 68).
+4. **The songs changed, not just the mix.** Almost all of the energy drop happened *within* genres: dance pop alone fell from 76 to 66, and EDM from 77 (2012-13) to 65. Only acousticness rose mainly because the genre mix changed.
+:::
+
+## Row {height="460px"}
+
+```{python}
+#| title: "Genre share over the decade"
+chart_genre_share(height=400, slider=False)
+```
+
+```{python}
+#| title: "Did the songs change, or the genre mix?"
+chart_mix_split(height=400)
+```
+
+# Overview
+
+## Row {height="260px"}
+
+::: {.card title="The answer, combining genre and sound"}
+**How is the sound of hits shifting over the decade?**
+
+- **Genre:** dance pop still leads but lost about a fifth of its share (66% → 47%). EDM / electronic and plain pop filled the gap (chart 1). Drag the slider to 70+: the same shift holds for the most popular hits.
+- **Sound:** hits lost energy every period (−11 points) and got sadder (−6), while danceability rose at the end of the decade (+4) and acousticness rose a little (+3) (chart 2).
+- **Linking the two:** click a genre band in chart 1. The heatmap shows that dance pop, EDM and hip hop *each* got calmer on their own, so the softer sound is a real change in songs, not just a change in which genres chart.
+
+**Bottom line:** the decade moved from loud, high-energy dance pop toward calmer, more danceable pop with more variety in genre.
+:::
+
+## Row {height="640px"}
+
+```{python}
+#| title: "1 · Genre share (click a band to filter chart 2 · drag to set popularity)"
+chart_genre_share(height=480)
+```
+
+::: {.panel-tabset title="2 · Audio features by period (pick a genre in the dropdown)"}
+### Change since 2010-11
+
+```{python}
+chart_heatmap("change", height=520)
+```
+
+### Average score
+
+```{python}
+chart_heatmap("average", height=520)
+```
+:::
+
+# Genre mix
+
+## Row {height="660px"}
+
+### Column {width="38%"}
+
+::: {.card title="Genre mix: Which genres are hits made of?"}
+**From these visualizations we see:**
+
+- **Dance pop** is the backbone of the decade (327 of 603 hits), but its share fell from 66% to 47%.
+- **EDM / electronic** is the biggest riser: from 1 song (1%) in 2010-11 to 23 songs (16%) in 2016-17, then 14% at the end.
+- **Plain pop** rose and fell before a big jump to 19% in 2018-19. **Hip hop / R&B / soul** stays small (4–11%) and never grows.
+- **Popularity slider:** at 70+ the dance pop share is lower (55% → 42%) and pop is higher, but the direction of the shift is the same.
+
+**Inference:** the charts became more varied. Producers mixed EDM drops and simpler pop into what used to be mostly dance pop.
+
+**Answer for the question:** the genre side of the shift is *dance pop → a mix of dance pop, EDM and pop*.
+
+**Limitation:** "top genre" is Spotify's label for the artist, not the song, so a song is counted by its artist's main genre.
+:::
+
+### Column {width="62%"}
+
+```{python}
+#| title: "1 · Genre share by period (drag the slider · click legend to hide)"
+chart_genre_share(height=520)
+```
+
+## Row {height="440px"}
+
+```{python}
+#| title: "2 · Start vs. end of the decade: who gained and who lost share?"
+chart_share_dumbbell(height=380)
+```
+
+# Sound
+
+## Row {height="660px"}
+
+### Column {width="38%"}
+
+::: {.card title="Sound: How did the audio features of hits change?"}
+**From these visualizations we see:**
+
+- **Energy** fell every single period: 76 → 74 → 69 → 68 → 65.
+- **Mood (valence)** fell from 55–57 to 48–49: hits sound sadder.
+- **Danceability** stayed at 63–64 until a jump to 68 in 2018-19.
+- **Acousticness** is low throughout but rose from 8–12 early on to 16–17 after 2014.
+- **Within genres:** pick *Dance pop* in the dropdown. Its energy still falls 76 → 66, and its mood falls 57 → 46. EDM's energy falls from 77 (2012-13) to 65 and its acousticness rises from 5 to 20.
+
+**Inference:** every genre followed the same trend toward a softer, chiller sound, the "chill pop" sound of the late 2010s.
+
+**Answer for the question:** the sound of hits shifted from intense and upbeat to calmer, sadder and more danceable.
+
+**Limitation:** some genre × period cells are based on very few songs (marked *), so single cells for small genres should be read with care.
+:::
+
+### Column {width="62%"}
+
+::: {.panel-tabset title="1 · Audio features by period (pick a genre in the dropdown)"}
+### Change since 2010-11
+
+```{python}
+chart_heatmap("change", height=560)
+```
+
+### Average score
+
+```{python}
+chart_heatmap("average", height=560)
+```
+:::
+
+## Row {height="460px"}
+
+### Column {width="62%"}
+
+```{python}
+#| title: "2 · Did the songs change, or the genre mix? (2010-11 → 2018-19)"
+chart_mix_split(height=400)
+```
+
+### Column {width="38%"}
+
+::: {.card title="How to read chart 2"}
+Each feature's total change (white diamond) is split into two parts:
+
+- **Songs themselves changed** (green): what the change would be if every genre kept its 2010-11 share, so only the songs inside each genre changed.
+- **Genre mix changed** (blue): the rest, caused by some genres growing and others shrinking.
+
+**Result:** energy (−11.1) is almost entirely the songs changing (−11.3). Mood is mostly songs changing too. **Acousticness** is the exception: about two-thirds of its rise (+2.1 of +3.2) comes from the genre mix, because more acoustic pop and EDM songs entered the charts.
+:::
+
